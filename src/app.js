@@ -209,7 +209,7 @@ function render(keepScroll) {
 // ── 자료 가져오기(직접 확인 / AI 비서 요청문) ─────────────────
 const sheet = () => $("#sheet");
 function openSheet(html) { const d = sheet(); d.innerHTML = html; if (!d.open) d.showModal(); }
-const AI_NOTE = `<p class="warn-box">AI 비서(피클 등)에 홈택스·증권사 계정을 맡길지는 본인이 정합니다. 계정을 맡기면 금융·세무 정보가 그 서비스로 넘어갑니다. 비밀번호를 대화창에 적지 마세요.<br>이 앱은 비서와 연결되지 않고, 여기 넣은 숫자를 어디로도 보내지 않습니다. 요청문만 복사해 드립니다.</p>`;
+const AI_NOTE = `<p class="warn-box">AI 비서(피클 등)에 홈택스·증권사 계정을 맡길지는 본인이 정합니다. 계정을 맡기면 금융·세무 정보가 그 서비스로 넘어갑니다. 비밀번호를 대화창에 적지 마세요.<br>이 앱은 비서와 연결되지 않고, 여기 넣은 숫자를 어디로도 보내지 않습니다. 요청문만 복사해 드립니다.<br>고지서·홈택스 화면을 사진이나 캡처로 비서에 올려도 됩니다. 그 사진은 비서 쪽으로 넘어가니 주민등록번호·계좌번호는 가리고 올리세요. 받은 숫자는 입력 전에 서류와 한 번 맞춰 보세요.</p>`;
 function guideSheet(key, scope) {
   const f = (scope === "prop" ? PROP_FIELDS : FIELDS).find((x) => x.key === key);
   const whoName = scope === "prop" ? "우리 가구" : WHO[who];

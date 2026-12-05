@@ -65,15 +65,17 @@ export const PROP_FIELDS = [
 ];
 
 const WARN = "숫자를 찾지 못하면 '미확인'이라고 적고, 추정하거나 지어내지 마세요.";
+// 사진·캡처를 같이 올리는 경우: 보이는 숫자만 읽게 하고, 잘 안 보이면 미확인으로 답하게 한다
+const PHOTO = "사진이나 화면 캡처를 같이 올리면 거기 보이는 숫자를 그대로 읽어 주세요. 흐리거나 잘려서 한 자리라도 확실하지 않은 칸은 '미확인'으로 적어 주세요. '항목=숫자' 줄에는 숫자만 적고, 어느 서류의 어느 칸에서 읽었는지는 맨 아래에 따로 적어 주세요.";
 
 export function askOne(f, who, incomeYear) {
-  return `${who}의 ${incomeYear}년 귀속 자료에서 아래 숫자를 찾아 주세요.\n\n- ${f.ask}\n\n답은 아래 형식 한 줄로, 원 단위 숫자만 적어 주세요. 어느 서류의 어느 칸에서 봤는지도 한 줄 덧붙여 주세요.\n${WARN}\n\n${f.ai}=`;
+  return `${who}의 ${incomeYear}년 귀속 자료에서 아래 숫자를 찾아 주세요.\n\n- ${f.ask}\n\n답은 아래 형식 한 줄로, 원 단위 숫자만 적어 주세요. 어느 서류의 어느 칸에서 봤는지도 한 줄 덧붙여 주세요.\n${WARN}\n${PHOTO}\n\n${f.ai}=`;
 }
 
 export function askAll(fields, who, incomeYear) {
   const list = fields.map((f, i) => `${i + 1}. ${f.ai}: ${f.ask}`).join("\n");
   const form = fields.map((f) => `${f.ai}=`).join("\n");
-  return `${who}의 ${incomeYear}년 귀속(${incomeYear}.1.1~12.31) 소득 자료에서 아래 숫자를 찾아 주세요.\n홈택스·증권사·연금공단에서 내가 직접 로그인한 화면이나 내려받은 서류를 기준으로 합니다.\n\n${list}\n\n답은 아래 형식 그대로, 원 단위 숫자만 적어 주세요. 해당 없으면 0, ${WARN}\n\n${form}`;
+  return `${who}의 ${incomeYear}년 귀속(${incomeYear}.1.1~12.31) 소득 자료에서 아래 숫자를 찾아 주세요.\n홈택스·증권사·연금공단에서 내가 직접 로그인한 화면이나 내려받은 서류를 기준으로 합니다.\n\n${list}\n\n답은 아래 형식 그대로, 원 단위 숫자만 적어 주세요. 해당 없으면 0, ${WARN}\n${PHOTO}\n\n${form}`;
 }
 
 // 붙여 넣은 답에서 "항목=숫자" 줄을 읽는다. 만원·억 단위 표기는 원으로 바꾼다. 못 읽은 줄은 버린다.
