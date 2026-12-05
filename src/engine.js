@@ -1,0 +1,128 @@
+// 계산 엔진 (reference/engine.py 이식본). 순수 함수, 화면 코드와 분리. 금액 단위: 원.
+// 규칙 값은 rules JSON에서 주입한다(loadRules). 바꾸지 말 것: 보수외 소득월액보험료는 본인 100% (법 §69④2, §76①).
+export function makeEngine(R) {
+  const H = (y) => R.health[String(y)];
+  const T = R.tax;
+  const UP = R.property_score_table.upper_manwon, PT = R.property_score_table.points;
+  const INF = Infinity;
+  const br = (arr) => arr.map(([a, b, c]) => [a === null ? INF : a, b, c]);
+
+  function propertyPoints(taxBase) {
+    const net = (taxBase - R.property_score_table.deduction_won) / 10000;
+    if (net <= 0) return 0;
+    let i = UP.findIndex((u) => net <= u);
+    return PT[i === -1 ? PT.length - 1 : i];
+  }
+  const rentEval = (dep, rent) => (dep + rent * 40) * 0.30;
+  function houseTaxBase(p, oneHouse = true) {
+    if (!oneHouse) return p * 0.60;
+    return p <= 3e8 ? p * 0.43 : p <= 6e8 ? p * 0.44 : p * 0.45;
+  }
+  const landBldgTaxBase = (p) => p * 0.70;
+  const finCounted = (f) => (f <= 10_000_000 ? 0 : f);
+  const evalIncome = (p) => (p.business || 0) + (p.other || 0) + finCounted(p.fin || 0)
+    + 0.5 * ((p.wage_nonsalary || 0) + (p.public_pension || 0));
+
+  const f10 = (x) => Math.floor(x / 10) * 10; // 공단 고지: 10원 미만 절사
+  function localPremium(members, propTaxBase, year = 2026, nhisRound = false) {
+    const r = H(year);
+    const inc = members.reduce((s, m) => s + evalIncome(m), 0);
+    const incPrem = inc <= 3_360_000 ? r.hi_min : (inc / 12) * r.hi_rate;
+    const pts = propertyPoints(propTaxBase);
+    const propPrem = pts * r.point_won;
+    let hi = Math.min(incPrem + propPrem, r.hi_max_local);
+    let ltc = hi * r.ltc_ratio;
+    if (nhisRound) { hi = f10(hi); ltc = f10(hi * r.ltc_ratio); }
+    return { eval_income: inc, income_prem: Math.round(incPrem), prop_points: pts, prop_prem: Math.round(propPrem),
+      health: Math.round(hi), ltc: Math.round(ltc), total: Math.round(hi + ltc), annual: Math.round((hi + ltc) * 12) };
+  }
+
+  // 보수 외 소득 평가액(연). 법 §71① · 시행규칙 §44②: 평가 전 합계에서 공제액을 먼저 빼고 종류별 비율로 평가.
+  function nonsalaryEval(p, deduction = 20_000_000) {
+    const raw = (p.business || 0) + (p.other || 0) + finCounted(p.fin || 0) + (p.wage_nonsalary || 0) + (p.public_pension || 0);
+    if (raw <= deduction) return 0;
+    return ((raw - deduction) * evalIncome(p)) / raw;
+  }
+
+  function employeePremium(salaryMonthly, nonsalary, year = 2026, deduction = 20_000_000, nhisRound = false) {
+    const r = H(year);
+    const base = salaryMonthly * r.hi_rate * 0.5;
+    const ev = nonsalaryEval(nonsalary, deduction);
+    const extra = (ev / 12) * r.hi_rate; // 본인 100%
+    if (nhisRound) {
+      const eh = f10(extra), el = f10(eh * r.ltc_ratio), bh = f10(base), bl = f10(bh * r.ltc_ratio);
+      return { salary_part: bh, nonsalary_part: eh, total: bh + bl + eh + el, nonsalary_monthly: eh + el, nonsalary_annual: (eh + el) * 12 };
+    }
+    const hi = base + extra, ltc = hi * r.ltc_ratio;
+    return { salary_part: Math.round(base), nonsalary_eval: ev, nonsalary_part: Math.round(extra),
+      total: Math.round(hi + ltc), annual: Math.round((hi + ltc) * 12),
+      nonsalary_annual: Math.round(extra * (1 + r.ltc_ratio) * 12) };
+  }
+
+  function voluntaryContinuation(avgSalaryMonthly, year = 2026) {
+    const r = H(year); const hi = avgSalaryMonthly * r.hi_rate * 0.5; const ltc = hi * r.ltc_ratio;
+    return { total: Math.round(hi + ltc), annual: Math.round((hi + ltc) * 12) };
+  }
+
+  function dependentCheck(person, spouse, propTaxBase, sibling = false) {
+    const raw = (p) => (p.business || 0) + (p.other || 0) + (p.wage || 0) + (p.public_pension || 0) + finCounted(p.fin || 0);
+    const incomeOk = (p) => {
+      if ((p.business || 0) > 0 && p.biz_registered) return [false, "사업자등록 + 사업소득 1원 이상"];
+      if ((p.housing_rent_income || 0) > 0) return [false, "주택임대소득 있음(등록 여부 무관)"];
+      if ((p.business || 0) > 5_000_000) return [false, "미등록 사업소득 500만 초과"];
+      if (raw(p) > 20_000_000) return [false, `소득 합계 ${raw(p).toLocaleString()}원 > 2,000만`];
+      return [true, "OK"];
+    };
+    let [ok, why] = incomeOk(person);
+    if (ok && spouse) { const [s, sw] = incomeOk(spouse); if (!s) { ok = false; why = `배우자 소득요건 불충족 → 부부 동반 탈락 (${sw})`; } }
+    if (ok) {
+      const cap = sibling ? 1.8e8 : 9e8;
+      if (propTaxBase > cap) { ok = false; why = `재산 과표 초과`; }
+      else if (!sibling && propTaxBase > 5.4e8 && raw(person) > 10_000_000) { ok = false; why = "재산 과표 5.4억~9억 구간에서 소득 1,000만 초과"; }
+    }
+    return { eligible: ok, reason: why, income_for_test: raw(person) };
+  }
+
+  function npLocal(annualIncome, year = 2026) {
+    const r = H(year);
+    const m = Math.min(Math.max(annualIncome / 12, r.np_floor), r.np_cap);
+    const prem = Math.floor((m * r.np_rate) / 10) * 10;
+    return { base_monthly: Math.round(m), premium: prem, annual: prem * 12, at_cap: annualIncome / 12 >= r.np_cap };
+  }
+  const npAdjust = (base, shift) => (shift < 0 ? base * (1 - 0.06 * Math.min(5, -shift)) : base * (1 + 0.072 * Math.min(5, shift)));
+
+  function incomeTax(tb) {
+    if (tb <= 0) return 0;
+    for (const [top, rate, quick] of br(T.brackets)) if (tb <= top) return tb * rate - quick;
+  }
+  function financialIncomeTax(fin, otherTaxBase, grossUp = 0) {
+    const baseOther = incomeTax(Math.max(0, otherTaxBase));
+    if (fin <= T.fin_threshold) return { total: fin * T.fin_rate + baseOther, extra_vs_separate: 0, method: "분리과세" };
+    const a = T.fin_threshold * T.fin_rate + incomeTax(otherTaxBase + fin - T.fin_threshold + grossUp);
+    const b = fin * T.fin_rate + baseOther;
+    const total = Math.max(a, b);
+    return { total, extra_vs_separate: total - b, method: a >= b ? "종합과세" : "비교과세(분리 쪽이 큼)" };
+  }
+  function privatePensionTax(amount, age) {
+    if (amount <= T.priv_pension_cap) {
+      const rate = age >= 80 ? T.priv_pension_rates["80+"] : age >= 70 ? T.priv_pension_rates["70-79"] : T.priv_pension_rates["55-69"];
+      return { tax: amount * rate, rate, note: "저율 분리과세" };
+    }
+    return { tax: amount * T.priv_pension_over_rate, rate: T.priv_pension_over_rate, note: "16.5% 분리과세 선택 가정" };
+  }
+  function pensionIncomeDeduction(x) {
+    const d = x <= 3.5e6 ? x : x <= 7e6 ? 3.5e6 + (x - 3.5e6) * 0.4 : x <= 14e6 ? 4.9e6 + (x - 7e6) * 0.2 : 6.3e6 + (x - 14e6) * 0.1;
+    return Math.min(d, 9e6);
+  }
+  const overseasStockTax = (g) => Math.max(0, g - T.overseas_deduct) * T.overseas_rate;
+  function giftTax(value, prior10y = 0, spouse = true) {
+    const base = Math.max(0, value + prior10y - (spouse ? T.gift_spouse : 0));
+    let tax = 0;
+    for (const [top, rate, quick] of br(T.gift_brackets)) if (base <= top) { tax = base * rate - quick; break; }
+    return { taxbase: base, tax, after_credit: tax * (1 - T.gift_filing_credit) };
+  }
+
+  return { propertyPoints, rentEval, houseTaxBase, landBldgTaxBase, finCounted, evalIncome, nonsalaryEval, localPremium, employeePremium,
+    voluntaryContinuation, dependentCheck, npLocal, npAdjust, incomeTax, financialIncomeTax, privatePensionTax,
+    pensionIncomeDeduction, overseasStockTax, giftTax };
+}
