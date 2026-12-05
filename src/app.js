@@ -76,7 +76,7 @@ function viewIncome() {
     <button type="button" class="btn sub" data-askall="income">AI 비서에게 한꺼번에 맡기기</button></section>
   <section class="card"><h2>일해서 번 돈</h2>${one("salary")}${p.status === "voluntary" ? one("volSalary") : ""}${one("business")}
     <div class="chks">${chk(`${b}.bizRegistered`, "사업자등록이 있습니다")}${chk(`${b}.housingRent`, "이 사업소득은 주택임대소득입니다")}</div></section>
-  <section class="card"><h2>금융소득</h2>${one("interest")}${one("dividend")}${one("etfGain")}</section>
+  <section class="card"><h2>금융소득</h2>${one("interest")}${one("dividend")}${one("divDomestic")}${one("etfGain")}</section>
   <section class="card"><h2>연금</h2>${one("publicPension")}${one("privatePension")}</section>
   <section class="card"><h2>그 밖</h2>${one("overseasGain")}${one("other")}</section>
   <section class="card"><h2>세금 계산의 출발점</h2>${one("taxBase")}</section>

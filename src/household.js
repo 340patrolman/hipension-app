@@ -15,7 +15,7 @@ const f10 = (x) => Math.floor(x / 10) * 10;
 export function emptyPerson() {
   return { birthYear: "", status: "employee", job: "general", retireMonth: "", firstAppoint: "",
     salary: "", volSalary: "", business: "", bizRegistered: false, housingRent: false,
-    interest: "", dividend: "", etfGain: "", publicPension: "", privatePension: "", overseasGain: "", other: "", taxBase: "",
+    interest: "", dividend: "", divDomestic: "", etfGain: "", publicPension: "", privatePension: "", overseasGain: "", other: "", taxBase: "",
     pensionStartAge: "", pensionExpected: "", afterRetire: "local" };
 }
 export function emptyState() {
@@ -52,17 +52,20 @@ export function computeHousehold(E, R, S, opts = {}) {
   const rentEval = houseless ? E.rentEval(n(pr.deposit), n(pr.rent)) : 0;
   const warnings = [], flags = [];
 
+  // 배당가산액: 배당 가운데 「국내 주식(내국법인) 배당」으로 적은 금액만 대상. 건보에 반영되는 소득은 대체로 2년 전 것이라
+  // 지급 연도를 (계산 연도 − 2)로 본다(1~10월 고지 기준 · 11~12월은 1년 전 — 가산율이 바뀌는 2027 지급분에서만 차이).
+  const guOf = (p) => E.grossUpAmount(finOf(p), Math.min(n(p.divDomestic), n(p.dividend)), ageYear - 2);
   const depP = (p) => ({ business: n(p.business), biz_registered: !!p.bizRegistered,
     housing_rent_income: p.housingRent ? n(p.business) : 0, other: n(p.other), wage: n(p.salary),
-    public_pension: n(p.publicPension), fin: finOf(p) });
-  const locP = (p) => ({ business: n(p.business), other: n(p.other), fin: finOf(p),
+    public_pension: n(p.publicPension), fin: finOf(p), gross_up: guOf(p) });
+  const locP = (p) => ({ business: n(p.business), other: n(p.other), fin: finOf(p), gross_up: guOf(p),
     wage_nonsalary: n(p.salary), public_pension: n(p.publicPension) });
-  const nonsalP = (p) => ({ business: n(p.business), other: n(p.other), fin: finOf(p), public_pension: n(p.publicPension) });
+  const nonsalP = (p) => ({ business: n(p.business), other: n(p.other), fin: finOf(p), gross_up: guOf(p), public_pension: n(p.publicPension) });
 
   // 1) 건보 신분 확정 — 피부양자는 요건을 먼저 본다(소득요건은 부부 연동, 재산요건은 개인별)
   const out = P.map((p, i) => {
     const o = { index: i, status: p.status, effStatus: p.status, age: p.birthYear ? ageYear - n(p.birthYear) : null,
-      fin: finOf(p), propBase: propBase(i), notes: [], gauges: [], health: 0, ltc: 0, healthTotal: 0, np: 0, npNote: "", tax: 0, taxParts: [] };
+      fin: finOf(p), grossUp: guOf(p), propBase: propBase(i), notes: [], gauges: [], health: 0, ltc: 0, healthTotal: 0, np: 0, npNote: "", tax: 0, taxParts: [] };
     if (p.status === "dependent") {
       // 부부 연동(별표1의2 제1호라목)은 배우자가 직장가입자 본인(임의계속 포함)이면 적용하지 않는다 — 공단 실무 기준(B)
       const spSt = !single && P[1 - i] ? P[1 - i].status : null;
@@ -135,7 +138,11 @@ export function computeHousehold(E, R, S, opts = {}) {
     if (n(p.overseasGain) > 0) o.taxParts.push({ label: "해외주식 양도소득세", amount: Math.round(E.overseasStockTax(n(p.overseasGain))) });
     o.tax = o.taxParts.reduce((s, x) => s + x.amount, 0);
     o.taxHasBase = hasBase;
-    if (o.fin > T.fin_threshold) o.notes.push("금융소득 2,000만 초과분은 종합과세됩니다. 배당가산액·배당세액공제는 넣지 않은 추정입니다.");
+    if (o.fin > T.fin_threshold) {
+      o.notes.push("금융소득 2,000만 초과분은 종합과세됩니다. 세금 쪽은 배당가산액·배당세액공제를 넣지 않은 추정입니다.");
+      if (o.grossUp > 0) o.notes.push(`건보 소득에 배당가산액 ${Math.round(o.grossUp).toLocaleString("ko-KR")}원을 더했습니다(2,000만 초과분 중 국내 주식 배당 × ${ageYear - 2 >= 2027 ? 11 : 10}%).`);
+      else if (n(p.dividend) > 0) o.notes.push("배당 가운데 국내 주식(회사) 배당을 따로 적으면 배당가산액을 건보 소득에 더해 계산합니다. 지금은 가산 없이 계산했습니다.");
+    }
   });
 
   // 6) 문턱 게이지
@@ -156,7 +163,7 @@ export function computeHousehold(E, R, S, opts = {}) {
         level: level(o.propBase, [{ at: 540_000_000, warnFrom: 500_000_000 }, { at: 900_000_000, warnFrom: 850_000_000 }]),
         msg: o.propBase > 900_000_000 ? "9억 초과 — 피부양자 탈락" : o.propBase > 540_000_000 ? "5.4억 초과 — 소득이 1,000만을 넘으면 탈락" : "5.4억 이하" });
     } else if (p.status === "employee" || p.status === "voluntary") {
-      const q = nonsalP(p); const v = q.business + q.other + E.finCounted(q.fin) + q.public_pension;
+      const q = nonsalP(p); const v = q.business + q.other + E.finCounted(q.fin) + q.gross_up + q.public_pension;
       o.gauges.push({ key: "nonsal", label: "보수 외 소득", value: v, max: 25_000_000,
         marks: [{ at: 20_000_000, label: "2,000만", warnFrom: 19_000_000 }], level: level(v, [{ at: 20_000_000, warnFrom: 19_000_000 }]),
         msg: v > 20_000_000 ? "2,000만 초과 — 초과분에 보험료가 따로 붙습니다" : v >= 19_000_000 ? "2,000만 문턱까지 얼마 안 남았습니다" : "2,000만 이하 — 추가 보험료 없음" });
@@ -166,7 +173,8 @@ export function computeHousehold(E, R, S, opts = {}) {
   const healthMonthly = out.reduce((s, o) => s + o.healthTotal, 0) + (local ? local.total : 0);
   const npMonthly = out.reduce((s, o) => s + o.np, 0);
   const taxAnnual = out.reduce((s, o) => s + o.tax, 0);
-  flags.push("배당가산액을 건보 소득에 넣는지는 미확인입니다(받은 배당 그대로 계산).");
+  if (out.some((o) => o.grossUp > 0)) flags.push("배당가산액은 금융소득 2,000만 초과분 중 국내 주식 배당에만 더했습니다(종합소득세 신고 방식, 등급 B). 공단이 배당 전액에 가산한 금액을 쓰면 보험료가 더 나옵니다.");
+  if (out.some((o) => o.fin > 10_000_000 && o.fin <= 20_000_000 && n(P[o.index].dividend) > 0)) flags.push("금융소득 1,000만 초과 2,000만 이하(분리과세)인 사람의 배당에 가산액을 붙이는지는 미확인이라 붙이지 않았습니다.");
   if (out.some((o) => o.status === "dependent")) flags.push("피부양자 소득요건의 부부 연동은 배우자가 직장가입자 본인이면 적용하지 않았습니다(공단 실무 기준, 등급 B).", "피부양자 판정에서 금융소득 1,000만 이하를 빼는 것은 공단 실무 기준입니다(등급 B).");
   if (year !== 2026) flags.push("1세대1주택 공정시장가액비율 특례(43~45%)는 2026년분까지만 확정입니다. 연장된다고 가정했습니다.");
   if (ageYear !== year) flags.push(`${ageYear}년 규칙은 아직 없어 ${year}년 규칙으로 계산했습니다.`);

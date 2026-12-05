@@ -14,7 +14,12 @@ export function splitAssist(E, R, S, input = {}) {
   if (S.type === "single") return null;
   const cur0 = finOf(S.persons[0]), F = cur0 + finOf(S.persons[1]);
   if (F <= 0) return { total: 0 };
-  const mk = (a0) => { const T = clone(S); [a0, F - a0].forEach((v, i) => Object.assign(T.persons[i], { interest: v, dividend: "", etfGain: "" })); return T; };
+  // 나눠 볼 때도 금융소득의 구성(배당 · 그중 국내 주식 배당)은 두 사람 합계의 비율 그대로 둔다 — 배당가산액이 사라지지 않게
+  const dv = (p) => n(p.dividend), dd = (p) => Math.min(n(p.divDomestic), n(p.dividend));
+  const rD = (dv(S.persons[0]) + dv(S.persons[1])) / F, rDd = (dd(S.persons[0]) + dd(S.persons[1])) / F;
+  const same = (a0) => a0 === cur0;
+  const mk = (a0) => { const T = clone(S); if (same(a0)) return T;
+    [a0, F - a0].forEach((v, i) => Object.assign(T.persons[i], { interest: v * (1 - rD), dividend: v * rD, divDomestic: v * rDd, etfGain: "" })); return T; };
   const cand = new Set([cur0]);
   for (let k = 0; k <= 20; k++) cand.add(Math.round((F * k) / 20));
   for (const t of [10_000_000, 20_000_000]) for (const v of [t, F - t]) if (v >= 0 && v <= F) cand.add(v);

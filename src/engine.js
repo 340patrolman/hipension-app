@@ -20,7 +20,14 @@ export function makeEngine(R) {
   }
   const landBldgTaxBase = (p) => p * 0.70;
   const finCounted = (f) => (f <= 10_000_000 ? 0 : f);
-  const evalIncome = (p) => (p.business || 0) + (p.other || 0) + finCounted(p.fin || 0)
+  // 배당가산액(소득세법 §17③ 단서). 금융소득(가산 전)이 2,000만 이하면 0. 초과분 가운데 가산 대상 배당에만 붙는다
+  // (§56④ · 시행령 §116의2 신고 방식 · B: 건보가 같은 금액을 쓰는지는 공단 확인 대상). 가산율은 규칙 JSON.
+  const GU = T.gross_up_rate;
+  const grossUpAmount = (fin, eligibleDiv, paidYear = 2026) => (fin <= T.fin_threshold ? 0
+    : Math.min(Math.max(0, eligibleDiv), fin - T.fin_threshold) * (paidYear >= 2027 ? GU["2027_지급분부터"] : GU["2026_지급분"]));
+  // 건보 소득에 더하는 가산액. 시행규칙 §44①2 · 대법원 2018.5.11. 2015두38337. 이자·배당이 1,000만 이하라 빠질 때는 같이 빠진다.
+  const gu = (p) => ((p.fin || 0) > 10_000_000 ? p.gross_up || 0 : 0);
+  const evalIncome = (p) => (p.business || 0) + (p.other || 0) + finCounted(p.fin || 0) + gu(p)
     + 0.5 * ((p.wage_nonsalary || 0) + (p.public_pension || 0));
 
   const f10 = (x) => Math.floor(x / 10) * 10; // 공단 고지: 10원 미만 절사
@@ -39,7 +46,7 @@ export function makeEngine(R) {
 
   // 보수 외 소득 평가액(연). 법 §71① · 시행규칙 §44②: 평가 전 합계에서 공제액을 먼저 빼고 종류별 비율로 평가.
   function nonsalaryEval(p, deduction = 20_000_000) {
-    const raw = (p.business || 0) + (p.other || 0) + finCounted(p.fin || 0) + (p.wage_nonsalary || 0) + (p.public_pension || 0);
+    const raw = (p.business || 0) + (p.other || 0) + finCounted(p.fin || 0) + gu(p) + (p.wage_nonsalary || 0) + (p.public_pension || 0);
     if (raw <= deduction) return 0;
     return ((raw - deduction) * evalIncome(p)) / raw;
   }
@@ -65,7 +72,7 @@ export function makeEngine(R) {
   }
 
   function dependentCheck(person, spouse, propTaxBase, sibling = false) {
-    const raw = (p) => (p.business || 0) + (p.other || 0) + (p.wage || 0) + (p.public_pension || 0) + finCounted(p.fin || 0);
+    const raw = (p) => (p.business || 0) + (p.other || 0) + (p.wage || 0) + (p.public_pension || 0) + finCounted(p.fin || 0) + gu(p);
     const incomeOk = (p) => {
       if ((p.business || 0) > 0 && p.biz_registered) return [false, "사업자등록 + 사업소득 1원 이상"];
       if ((p.housing_rent_income || 0) > 0) return [false, "주택임대소득 있음(등록 여부 무관)"];
@@ -122,7 +129,7 @@ export function makeEngine(R) {
     return { taxbase: base, tax, after_credit: tax * (1 - T.gift_filing_credit) };
   }
 
-  return { propertyPoints, rentEval, houseTaxBase, landBldgTaxBase, finCounted, evalIncome, nonsalaryEval, localPremium, employeePremium,
+  return { propertyPoints, rentEval, houseTaxBase, landBldgTaxBase, finCounted, grossUpAmount, evalIncome, nonsalaryEval, localPremium, employeePremium,
     voluntaryContinuation, dependentCheck, npLocal, npAdjust, incomeTax, financialIncomeTax, privatePensionTax,
     pensionIncomeDeduction, overseasStockTax, giftTax };
 }
