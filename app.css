@@ -150,3 +150,9 @@ textarea { width: 100%; border: 1.5px solid var(--line); border-radius: 10px; ba
 .cal { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
 .cal b { font-variant-numeric: tabular-nums; }
 .cal.key b { color: var(--over); }
+
+/* 설정 › 이 앱 알려 주기: QR + 주소 */
+.share { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 4px; }
+.share-qr { width: 168px; height: 168px; border-radius: 8px; background: #fff; flex: 0 0 auto; }
+.share-side { display: flex; flex-direction: column; gap: 8px; flex: 1 1 150px; min-width: 0; }
+.share-url { display: block; font-size: 14px; line-height: 1.4; word-break: break-all; user-select: all; -webkit-user-select: all; padding: 8px 10px; border: 1px solid currentColor; border-radius: 8px; opacity: .9; }

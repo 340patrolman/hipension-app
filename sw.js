@@ -1,7 +1,7 @@
 // 오프라인용 서비스 워커. 같은 출처의 앱 파일만 캐시한다(외부 요청 없음).
 // 판을 올릴 때 CACHE 이름을 바꾼다. 먼저 캐시로 답하고 뒤에서 새 판을 받아 둔다(stale-while-revalidate).
-const CACHE = "hipension-v2-20261205";
-const FILES = ["./", "index.html", "app.css", "manifest.json", "icon-192.png", "icon-512.png",
+const CACHE = "hipension-v3-20261205";
+const FILES = ["./", "index.html", "app.css", "manifest.json", "icon-192.png", "icon-512.png", "qr.svg",
   "src/app.js", "src/engine.js", "src/household.js", "src/guide.js", "src/plan.js", "rules/rules_2026_2027.json"];
 
 self.addEventListener("install", (e) => {

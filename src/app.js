@@ -243,13 +243,17 @@ function showParsed() {
       ${good.length ? `<button type="button" class="btn" data-fill>확인했습니다 — ${good.length}칸에 넣기</button>` : ""}`;
   sheet()._rows = good;
 }
+const APP_URL = "https://340patrolman.github.io/hipension-app/"; // 알려 줄 주소. 바꾸면 tools/qr.py 의 URL 도 같이 바꾸고 qr.svg 를 다시 만든다
 function settingsSheet() {
   const m = R._meta;
   openSheet(`<div class="sh-h"><h2 id="sheetTitle">설정·출처</h2><button type="button" class="ghost" data-close>닫기</button></div>
     <h3>내 입력값</h3><p>입력값은 이 기기의 브라우저 저장소에만 있습니다. 서버로 보내지 않습니다.</p>
     <label class="chk"><input type="checkbox" id="optSave"${saveOff() ? "" : " checked"}><span>이 기기에 입력값 저장하기</span></label>
     <button type="button" class="btn danger" data-wipe>입력값 전부 지우기</button>
-    <h3>공유</h3><p>앱 주소만 보냅니다. 내 입력값은 함께 가지 않습니다.</p><button type="button" class="btn sub" data-share>이 앱 알려 주기</button>
+    <h3>이 앱 알려 주기</h3><p>QR 을 찍거나 주소를 열면 이 앱만 따로 열립니다. 주소만 보내고, 내 입력값은 함께 가지 않습니다.</p>
+    <div class="share"><img class="share-qr" src="qr.svg" width="168" height="168" alt="앱 주소 QR 코드">
+      <div class="share-side"><output class="share-url" data-copyok>${APP_URL}</output>
+        <button type="button" class="btn sub" data-copyurl>주소 복사</button><button type="button" class="btn sub" data-share>보내기</button></div></div>
     <h3>기준 연도</h3><div class="seg">${[2026, 2027].map((y) => `<button type="button" data-year="${y}" aria-selected="${S.year === y}">${y}년</button>`).join("")}</div>
     <h3>규칙 기준일·출처</h3><p>규칙 기준일 ${esc(m["기준일"])} · 원문 대조 ${esc(m["원문대조일"] || "—")}</p>
     <ul class="where"><li>건보료율 ${(R.health[S.year].hi_rate * 100).toFixed(2)}% · 재산 점수당 ${R.health[S.year].point_won}원 — 국민건강보험법 시행령 제44조</li>
@@ -308,8 +312,12 @@ document.addEventListener("click", async (e) => {
   }
   else if (d.year) { S.year = +d.year; save(); settingsSheet(); render(true); }
   else if (t.id === "btnSettings") settingsSheet();
+  else if ("copyurl" in d) {
+    try { await navigator.clipboard.writeText(APP_URL); t.textContent = "복사했습니다"; }
+    catch (err) { console.warn(err); t.textContent = "복사하지 못했습니다 — 주소를 길게 눌러 복사"; }
+  }
   else if ("share" in d) {
-    const url = location.origin + location.pathname; // 주소만 보낸다. 입력값은 싣지 않는다
+    const url = APP_URL; // 주소만 보낸다. 입력값은 싣지 않는다
     try { if (navigator.share) await navigator.share({ title: "과다납부방지", text: "건보료·국민연금·세금을 가구 단위로 계산해 봅니다", url }); else { await navigator.clipboard.writeText(url); t.textContent = "주소를 복사했습니다"; } }
     catch (err) { if (err.name !== "AbortError") { console.warn(err); t.textContent = "공유하지 못했습니다"; } }
   }
