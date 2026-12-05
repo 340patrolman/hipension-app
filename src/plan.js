@@ -194,6 +194,8 @@ export function accountCompare(E, R, S, input = {}) {
   if (paySaving > A.pension.cap_saving) pNotes.push("연금저축은 600만까지만 공제 대상입니다. 넘는 금액은 공제는 없지만 꺼낼 때 세금도 없습니다.");
   pNotes.push(canPension ? `${A.pension.start_age}세 이후 연금으로 나눠 받으면 ${(rate * 100).toFixed(1)}%(70대 4.4% · 80대 3.3%). 한 해 1,500만을 넘게 받으면 종합과세나 16.5% 가운데 고릅니다.`
     : `${years}년 뒤 ${ageEnd === null ? "" : `${ageEnd}세에 `}꺼내면 연금 수령 조건(${A.pension.start_age}세 이후 · 가입 ${A.pension.min_years}년)이 안 돼 16.5%를 냅니다. 받은 공제보다 더 낼 수 있습니다.`);
+  pNotes.push("꺼낼 때는 공제받지 않은 원금이 먼저 나가는 것으로 봅니다. 그 돈에는 세금이 없습니다.");
+  if (payIrp > 0) pNotes.push("IRP는 주택 구입·전세 보증금(무주택)·장기 요양 의료비·파산·재난 같은 법정 사유가 있어야 일부만 꺼낼 수 있습니다. 연금저축은 사유 없이 꺼낼 수 있습니다(세금은 위와 같음).");
   pNotes.push("원래 세금이 없는 국내 주식형 ETF 매매차익도 연금계좌에서는 꺼낼 때 과세됩니다(등급 B).");
   rows.push({ key: "pension", label: "연금계좌(연금저축 · IRP)", tax: later, health: 0, credit: creditTotal, net: later - creditTotal, canPension, notes: pNotes });
 
@@ -212,7 +214,8 @@ export function accountCompare(E, R, S, input = {}) {
   }
 
   const flags = [
-    "ISA 9% 분리과세분과 연금계좌에서 받는 연금을 건보 소득에 넣는지는 미확인이라 0원으로 계산했습니다. ISA 비과세분은 법령상 건보 소득에서 빠집니다.",
+    "연금계좌에서 받는 연금은 법령 글자로는 건보 소득에 들어갑니다(시행령 §41 · 시행규칙 §44). 공단이 실제로 매기는지는 미확인이라 0원으로 계산했습니다. 매기게 되면 받는 금액의 50%가 소득으로 잡힙니다.",
+    "ISA 9% 분리과세분을 건보 소득에 넣는지도 미확인이라 0원으로 계산했습니다. ISA 비과세분은 법령상 건보 소득에서 빠집니다.",
     "ISA 가입 조건(금융소득종합과세 대상자 제한 여부)은 현행 조문에서 확인하지 못했습니다. 가입할 때 금융회사에서 확인하세요.",
     "2026 세제개편안(생산적금융 ISA · 일반 ISA 만기 제한)은 현행 법에 없어 반영하지 않았습니다.",
   ];
