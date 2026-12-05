@@ -137,6 +137,11 @@ textarea { width: 100%; border: 1.5px solid var(--line); border-radius: 10px; ba
 .bar.cur i { background: var(--ink2); } .bar.best i { background: var(--acc); }
 .bar em, .tag { font-style: normal; font-size: 12px; font-weight: 700; color: var(--acc-ink); background: var(--acc); border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
 .bar.cur em:first-of-type { background: var(--ink2); color: var(--card); }
+.acc { border-top: 1px solid var(--line); padding: 4px 0 6px; }
+.acc .row { border-top: 0; padding-bottom: 2px; }
+.acc.best { background: var(--acc-soft); border-radius: 12px; border-top: 0; padding: 4px 10px 6px; margin: 4px -10px; }
+.acc.off { opacity: .75; }
+.where.small { font-size: 14px; color: var(--ink2); }
 .traps { margin: 0; padding: 0; list-style: none; }
 .traps li { font-size: 14.5px; border-left: 4px solid var(--warn); background: var(--warn-bg); border-radius: 0 8px 8px 0; padding: 8px 10px; margin-bottom: 6px; }
 .traps li.over { border-color: var(--over); background: var(--over-bg); }

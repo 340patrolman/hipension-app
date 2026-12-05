@@ -2,7 +2,7 @@
 // 외부 요청 0건: 같은 출처의 rules JSON 하나만 읽는다. 입력값은 localStorage 밖으로 나가지 않는다.
 import { makeEngine } from "./engine.js";
 import { computeHousehold, emptyState, emptyPerson, STATUS, JOB, FORBIDDEN } from "./household.js";
-import { splitAssist, timeline, retireOptions, policyCompare, calendar, suggestStartAge } from "./plan.js";
+import { accountCompare, splitAssist, timeline, retireOptions, policyCompare, calendar, suggestStartAge } from "./plan.js";
 import { FIELDS, PROP_FIELDS, askOne, askAll, parseAnswer } from "./guide.js";
 
 const KEY = "hipension_v1", KEY_OFF = "hipension_nosave";
@@ -10,7 +10,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const won = (v) => Math.round(v).toLocaleString("ko-KR");
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const STEPS = [["home", "가구"], ["income", "소득"], ["prop", "재산"], ["result", "결과"], ["save", "절감"], ["plan", "계획"]];
-const PLAN0 = { yieldPct: "", prior10y: "", giftDate: "", nonsal10: false };
+const PLAN0 = { yieldPct: "", prior10y: "", giftDate: "", nonsal10: false,
+  accWho: "0", accGain: "", accYears: "", accPaySaving: "", accPayIrp: "", accIsaBal: "", accIsaLow: "", accCreditLow: "" };
 const man1 = (v) => (Math.abs(v) >= 1e6 ? Math.round(v / 1e4).toLocaleString("ko-KR") : (Math.round(v / 1e3) / 10).toLocaleString("ko-KR")) + "만";
 const WHO = ["본인", "배우자"];
 let R, E, S, step = "home", who = 0;
@@ -148,6 +149,7 @@ function viewSave() {
     ${money("plan.prior10y", { key: "prior10y", label: "최근 10년 배우자 증여액", hint: "" }, "")}</div>`;
   }
   return `<section class="card"><h2>부부 소득 배분 어시스트</h2>${split}</section>
+  ${viewAccounts()}
   <section class="card"><h2>정책 스위치 <small>미확정 정책</small></h2>
     ${chk("plan.nonsal10", esc(sw.label))}
     ${S.plan.nonsal10 ? `<div class="row"><span>현행(공제 2,000만)</span><b>연 ${won(sw.now)}원</b></div><div class="row"><span>바뀌면(공제 1,000만)</span><b>연 ${won(sw.alt)}원</b></div>
@@ -155,6 +157,38 @@ function viewSave() {
     <h3>계산에 아직 못 넣은 논의</h3><ul class="where">${pc.infoOnly.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></section>
   <section class="card flags"><h2>이 앱이 제안하지 않는 것</h2><ul>${FORBIDDEN.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     <p class="disc in">정보 제공·추정치입니다. 실행 전 공단·세무사에게 확인하세요.</p></section>`;
+}
+// 계좌별 세금 계산 비교(일반계좌 · ISA · 연금계좌) — 조건에 따른 계산이고 상품 권유가 아니다
+function viewAccounts() {
+  const c = accountCompare(E, R, S, S.plan), Y = c.empty ? 0 : c.years;
+  const signed = (v) => (v < -0.5 ? `−${won(-v)}원` : `${won(v)}원`);
+  const form = `${nPersons() > 1 ? sel("plan.accWho", { 0: "본인", 1: "배우자" }, "누구 명의 계좌") : ""}
+    ${money("plan.accGain", { key: "accGain", label: "이 돈에서 한 해 생기는 수익", hint: "이자·배당·분배금과, 국내에 상장된 해외·채권·금 ETF의 매매차익. 국내 주식과 국내 주식형 ETF의 매매차익은 세금이 없으니 뺍니다" }, "")}
+    <div class="grid2"><div class="fld"><label for="plan.accYears">묶어 둘 수 있는 햇수</label><div class="inp"><input id="plan.accYears" data-num="plan.accYears" inputmode="numeric" maxlength="2" placeholder="3" value="${esc(S.plan.accYears)}"><span>년</span></div></div>
+    ${sel("plan.accIsaLow", { "": "자동(근로소득만 있을 때)", n: "일반형 · 비과세 200만", y: "서민형 · 비과세 400만" }, "ISA 종류")}</div>
+    <div class="grid2">${money("plan.accPaySaving", { key: "accPaySaving", label: "연금저축에 한 해 넣을 돈", hint: "공제 대상은 600만까지" }, "")}
+    ${money("plan.accPayIrp", { key: "accPayIrp", label: "IRP에 한 해 넣을 돈", hint: "연금저축과 합쳐 900만까지" }, "")}</div>
+    <div class="grid2">${sel("plan.accCreditLow", { "": "자동(근로소득만 있을 때)", n: "13.2% — 그 밖", y: "16.5% — 총급여 5,500만 · 종합소득 4,500만 이하" }, "세액공제율")}
+    ${money("plan.accIsaBal", { key: "accIsaBal", label: "연금계좌로 옮길 ISA 만기 자금", hint: "만기가 된 ISA가 있을 때만" }, "")}</div>`;
+  if (c.empty) return `<section class="card"><h2>계좌별 세금 계산 비교 <small>일반계좌 · ISA · 연금계좌</small></h2>
+    <p>같은 수익이라도 어느 계좌에서 났는지에 따라 세금과 건보료가 달라집니다. 아래를 넣으면 나란히 계산합니다.</p>${form}
+    <p class="disc in">조건에 따른 세금 계산 비교입니다. 어떤 상품을 사거나 팔라는 뜻이 아닙니다. 판단은 본인이 합니다.</p></section>`;
+  const rows = c.gain > 0 ? c.rows.map((x) => `<div class="acc${x.key === c.best ? " best" : ""}${x.blocked ? " off" : ""}">
+      <div class="row"><span>${esc(x.label)}${x.key === c.best ? " <em class=\"tag\">가장 낮음</em>" : ""}
+        <small>${x.blocked ? "조건이 안 맞아 계산에서 뺌" : `세금 ${won(x.tax)}${x.key === "pension" ? "(꺼낼 때)" : ""} · 건보 ${won(x.health)}${x.credit ? ` · 세액공제 −${won(x.credit)}` : ""}`}</small></span>
+        <b>${x.blocked ? "—" : signed(x.net)}</b></div>
+      <ul class="parts">${x.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`).join("")
+    : `<p class="hint">한 해 수익을 넣으면 세 계좌를 나란히 계산합니다.</p>`;
+  const pen = c.rows.find((x) => x.key === "pension");
+  const creditOnly = c.gain <= 0 && pen.credit > 0 ? `<div class="row"><span>연금계좌 세액공제<small>${c.lowCredit ? "16.5%" : "13.2%"} · 한 해</small></span><b>${won(pen.credit / Y)}원</b></div>` : "";
+  const tr = c.transfer ? `<h3>ISA 만기 자금을 연금계좌로 옮기면</h3>
+    <div class="win"><span>옮기는 돈 ${manText(c.transfer.amount)} · 공제 대상이 ${won(c.transfer.extraBase)}원 늘어남</span><strong>그해 세액공제 ${won(c.transfer.extraCredit)}원 더</strong></div>
+    <ul class="traps">${c.transfer.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
+  return `<section class="card"><h2>계좌별 세금 계산 비교 <small>일반계좌 · ISA · 연금계좌</small></h2>
+    ${form}
+    ${c.gain > 0 ? `<h3>${Y}년 동안의 부담 <small>세금 + 건보 − 세액공제 · ${WHO[c.who]} 명의</small></h3>` : ""}${rows}${creditOnly}${tr}
+    <h3>이 계산의 한계</h3><ul class="where small">${c.flags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+    <p class="disc in">${esc(c.disclaimer)}</p></section>`;
 }
 function viewPlan() {
   const after = { local: "지역가입자", voluntary: "임의계속가입(36개월)", dependent: "배우자 직장의 피부양자" };

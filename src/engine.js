@@ -117,6 +117,20 @@ export function makeEngine(R) {
     }
     return { tax: amount * T.priv_pension_over_rate, rate: T.priv_pension_over_rate, note: "16.5% 분리과세 선택 가정" };
   }
+  // 계좌별 세금 (조세특례제한법 §91의18 · 소득세법 §59의3 · §129) — 금액은 지방소득세 포함
+  function isaTax(gain, low = false) {
+    const a = T.accounts.isa, exempt = low ? a.exempt_low : a.exempt, taxable = Math.max(0, gain - exempt);
+    return { exempt: Math.min(Math.max(0, gain), exempt), taxable, tax: taxable * a.rate * (1 + T.local) };
+  }
+  function pensionCredit(saving, irp = 0, low = false, transfer = 0, toIrp = false) {
+    const a = T.accounts.pension;
+    const s = saving + (toIrp ? 0 : transfer), r = irp + (toIrp ? transfer : 0);
+    const base = Math.min(Math.min(s, a.cap_saving) + r, a.cap_total);
+    const extra = Math.min(transfer * a.isa_extra_rate, a.isa_extra_cap);
+    const eligible = Math.min(s + r, base + extra), rate = low ? a.credit_rate_low : a.credit_rate;
+    return { eligible, extra, rate, credit: eligible * rate * (1 + T.local) };
+  }
+  const pensionOutTax = (amount) => amount * T.accounts.pension.nonpension_rate * (1 + T.local);
   function pensionIncomeDeduction(x) {
     const d = x <= 3.5e6 ? x : x <= 7e6 ? 3.5e6 + (x - 3.5e6) * 0.4 : x <= 14e6 ? 4.9e6 + (x - 7e6) * 0.2 : 6.3e6 + (x - 14e6) * 0.1;
     return Math.min(d, 9e6);
@@ -131,5 +145,5 @@ export function makeEngine(R) {
 
   return { propertyPoints, rentEval, houseTaxBase, landBldgTaxBase, finCounted, grossUpAmount, evalIncome, nonsalaryEval, localPremium, employeePremium,
     voluntaryContinuation, dependentCheck, npLocal, npAdjust, incomeTax, financialIncomeTax, privatePensionTax,
-    pensionIncomeDeduction, overseasStockTax, giftTax };
+    pensionIncomeDeduction, overseasStockTax, giftTax, isaTax, pensionCredit, pensionOutTax };
 }

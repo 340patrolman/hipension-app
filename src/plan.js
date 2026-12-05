@@ -139,6 +139,91 @@ export function policyCompare(E, R, S) {
 }
 
 // ── 알림 달력 ────────────────────────────────────────────────
+// ── 계좌별 세금 계산 비교: 일반계좌 · ISA · 연금계좌(연금저축·IRP) ─────────────
+// 같은 수익을 어느 계좌에서 냈는지에 따라 세금·건보가 어떻게 달라지는지 나란히 계산한다.
+// 조건에 따른 계산 비교일 뿐이고 특정 상품을 사라·팔라는 권유가 아니다. 값·출처는 rules tax.accounts.
+// 기간 합계로 본다 — ISA 비과세 한도는 해마다가 아니라 계약기간 통틀어 한 번이기 때문이다.
+export function accountCompare(E, R, S, input = {}) {
+  const A = R.tax.accounts, who = S.type === "single" ? 0 : (n(input.accWho) ? 1 : 0), p = S.persons[who];
+  const gain = Math.max(0, n(input.accGain)), years = Math.min(30, Math.max(1, Math.round(n(input.accYears) || A.isa.min_years)));
+  const paySaving = Math.max(0, n(input.accPaySaving)), payIrp = Math.max(0, n(input.accPayIrp)), isaBal = Math.max(0, n(input.accIsaBal));
+  if (gain + paySaving + payIrp + isaBal <= 0) return { empty: true, who };
+  const won = (v) => Math.round(v).toLocaleString("ko-KR");
+  // 서민형(ISA 400만) · 세액공제 15% 는 '근로소득만 있는 사람'일 때만 총급여로 어림한다. 그 밖에는 직접 고르게 한다.
+  const salaryOnly = n(p.salary) > 0 && !n(p.business) && !n(p.other) && !n(p.publicPension) && !n(p.privatePension) && finOf(p) <= R.tax.fin_threshold;
+  const pick = (v, auto) => (v === "y" ? true : v === "n" ? false : auto);
+  const lowIsa = pick(input.accIsaLow, salaryOnly && n(p.salary) <= A.isa.low_salary);
+  const lowCredit = pick(input.accCreditLow, salaryOnly && n(p.salary) <= A.pension.low_salary);
+  const guessed = { isa: input.accIsaLow !== "y" && input.accIsaLow !== "n", credit: input.accCreditLow !== "y" && input.accCreditLow !== "n", salaryOnly };
+  const age = n(p.birthYear) ? S.year - n(p.birthYear) : null, ageEnd = age === null ? null : age + years;
+
+  // ① 일반계좌: 그 수익이 금융소득(이자·배당)에 더해질 때 가구 전체 부담이 얼마나 늘어나는지
+  const base = computeHousehold(E, R, S);
+  const T1 = clone(S); T1.persons[who].interest = n(p.interest) + gain;
+  const h1 = computeHousehold(E, R, T1);
+  const gTax = (h1.totals.taxAnnual - base.totals.taxAnnual) * years;
+  const gHealth = (h1.totals.annual - base.totals.annual) * years - gTax;
+  const fin0 = finOf(p), fin1 = fin0 + gain, gNotes = [];
+  if (fin0 <= 10_000_000 && fin1 > 10_000_000) gNotes.push("금융소득이 1,000만을 넘어 전액이 건보 소득에 잡힙니다.");
+  if (fin0 <= R.tax.fin_threshold && fin1 > R.tax.fin_threshold) gNotes.push("금융소득이 2,000만을 넘어 종합과세 대상이 됩니다.");
+  const seen = new Set(base.warnings.map((w) => w.text));
+  h1.warnings.filter((w) => !seen.has(w.text)).forEach((w) => gNotes.push(`${w.who ? "배우자" : "본인"}: ${w.text}`));
+  const rows = [{ key: "general", label: "일반계좌", tax: gTax, health: gHealth, credit: 0, net: gTax + gHealth, notes: gNotes }];
+
+  // ② ISA: 계약기간 순이익에서 한도까지 비과세, 넘는 금액은 9.9% 분리과세(종합과세·금융소득 2,000만 계산에 안 들어감)
+  const isaOk = years >= A.isa.min_years, it = E.isaTax(gain * years, lowIsa);
+  rows.push({ key: "isa", label: `ISA(${lowIsa ? "서민형 · 비과세 400만" : "일반형 · 비과세 200만"})`, blocked: !isaOk,
+    tax: isaOk ? it.tax : null, health: isaOk ? 0 : null, credit: 0, net: isaOk ? it.tax : null,
+    notes: isaOk ? [`${years}년 순이익 ${won(gain * years)}원 가운데 ${won(it.exempt)}원 비과세, 나머지 ${won(it.taxable)}원에 9.9%.`,
+      "계좌 안의 손실은 이익에서 먼저 뺍니다(손익통산).", `넣을 수 있는 돈은 해마다 2,000만씩 늘어나고(안 넣은 한도는 이월) 통틀어 1억까지입니다.`]
+      : [`가입하고 ${A.isa.min_years}년이 되기 전에 해지하면 덜 낸 세금을 도로 냅니다(넣은 원금만큼 꺼내는 것은 괜찮습니다). ${years}년 안에 쓸 돈이면 일반계좌와 같다고 봅니다.`] });
+
+  // ③ 연금계좌: 넣을 때 세액공제, 굴리는 동안 세금 없음(과세이연), 꺼낼 때 과세
+  // 세액공제는 종합소득 산출세액에서 빼는 것이라 낼 세금보다 많이 받을 수 없다. 과세표준을 넣었으면 그 세금(지방소득세 포함)까지만.
+  const hasBase = p.taxBase !== "" && p.taxBase !== null && p.taxBase !== undefined;
+  const taxCap = hasBase ? E.incomeTax(n(p.taxBase)) * (1 + R.tax.local) : Infinity;
+  const cr0 = E.pensionCredit(paySaving, payIrp, lowCredit), cr = { ...cr0, credit: Math.min(cr0.credit, taxCap), capped: cr0.credit > taxCap };
+  const creditTotal = cr.credit * years;
+  const out = gain * years + cr.eligible * years; // 꺼낼 때 과세되는 돈 = 운용 수익 + 공제받은 원금
+  const canPension = years >= A.pension.min_years && (ageEnd === null || ageEnd >= A.pension.start_age);
+  const pr = R.tax.priv_pension_rates, rate = ageEnd !== null && ageEnd >= 80 ? pr["80+"] : ageEnd !== null && ageEnd >= 70 ? pr["70-79"] : pr["55-69"];
+  const later = canPension ? out * rate : E.pensionOutTax(out);
+  const pNotes = [];
+  if (paySaving + payIrp > 0) pNotes.push(cr.capped ? `해마다 ${won(cr.eligible)}원이 공제 대상이지만, 넣으신 과세표준으로 낼 세금이 ${won(taxCap)}원이라 그만큼만 빠집니다.`
+    : `해마다 ${won(cr.eligible)}원이 공제 대상이고 ${lowCredit ? "16.5%" : "13.2%"}인 ${won(cr.credit)}원이 세금에서 빠집니다.`);
+  if (paySaving > A.pension.cap_saving) pNotes.push("연금저축은 600만까지만 공제 대상입니다. 넘는 금액은 공제는 없지만 꺼낼 때 세금도 없습니다.");
+  pNotes.push(canPension ? `${A.pension.start_age}세 이후 연금으로 나눠 받으면 ${(rate * 100).toFixed(1)}%(70대 4.4% · 80대 3.3%). 한 해 1,500만을 넘게 받으면 종합과세나 16.5% 가운데 고릅니다.`
+    : `${years}년 뒤 ${ageEnd === null ? "" : `${ageEnd}세에 `}꺼내면 연금 수령 조건(${A.pension.start_age}세 이후 · 가입 ${A.pension.min_years}년)이 안 돼 16.5%를 냅니다. 받은 공제보다 더 낼 수 있습니다.`);
+  pNotes.push("원래 세금이 없는 국내 주식형 ETF 매매차익도 연금계좌에서는 꺼낼 때 과세됩니다(등급 B).");
+  rows.push({ key: "pension", label: "연금계좌(연금저축 · IRP)", tax: later, health: 0, credit: creditTotal, net: later - creditTotal, canPension, notes: pNotes });
+
+  let best = null;
+  for (const r of rows) if (!r.blocked && (best === null || r.net < best.net - 0.5)) best = r;
+
+  // ④ ISA 만기 자금을 연금계좌로 옮길 때 늘어나는 세액공제
+  let transfer = null;
+  if (isaBal > 0) {
+    const t = E.pensionCredit(paySaving, payIrp, lowCredit, isaBal);
+    transfer = { amount: isaBal, extraBase: t.eligible - cr.eligible, extraCredit: Math.max(0, Math.min(t.credit, taxCap) - cr.credit),
+      notes: [`옮긴 돈의 10%(300만까지)만큼 공제 한도가 늘어납니다. 옮긴 돈도 납입액이라 연 한도(연금저축 600만 · 합계 900만)가 비어 있으면 그만큼도 채웁니다.`,
+        `ISA 계약기간이 끝난 날부터 ${A.isa.to_pension_days}일 안에 옮겨야 합니다. 가입 3년이 지난 뒤 옮기면 그날 만기가 된 것으로 봅니다.`,
+        "옮긴 뒤에는 연금계좌 규칙을 따릅니다. 55세 전이나 연금 아닌 방식으로 꺼내면 공제받은 금액과 수익에 16.5%를 냅니다.",
+        "연금계좌에 한 해 넣을 수 있는 돈은 1,800만이고, 옮기는 ISA 만기 자금은 그 밖입니다."] };
+  }
+
+  const flags = [
+    "ISA 9% 분리과세분과 연금계좌에서 받는 연금을 건보 소득에 넣는지는 미확인이라 0원으로 계산했습니다. ISA 비과세분은 법령상 건보 소득에서 빠집니다.",
+    "ISA 가입 조건(금융소득종합과세 대상자 제한 여부)은 현행 조문에서 확인하지 못했습니다. 가입할 때 금융회사에서 확인하세요.",
+    "2026 세제개편안(생산적금융 ISA · 일반 ISA 만기 제한)은 현행 법에 없어 반영하지 않았습니다.",
+  ];
+  if (guessed.isa && !salaryOnly) flags.push("ISA 서민형(비과세 400만) 여부를 소득으로 가릴 수 없어 일반형으로 계산했습니다. 총급여 5,000만 이하이거나 종합소득금액 3,800만 이하면 서민형을 고르세요.");
+  if (guessed.credit && !salaryOnly && paySaving + payIrp + isaBal > 0) flags.push("세액공제율을 12%(13.2%)로 계산했습니다. 종합소득금액이 4,500만 이하면 15%(16.5%)를 고르세요.");
+  if (!hasBase && paySaving + payIrp + isaBal > 0) flags.push("세액공제는 종합소득세(근로·사업·종합과세되는 소득의 세금)에서 빼 주는 것입니다. 과세표준을 넣지 않아 공제를 다 받는다고 보고 계산했습니다. 낼 종합소득세가 없으면 공제도 없습니다.");
+  if (age === null) flags.push("생년을 넣지 않아 55세 조건은 채운 것으로 계산했습니다.");
+  return { who, gain, years, lowIsa, lowCredit, age, ageEnd, rows, best: gain > 0 && best ? best.key : null, transfer, flags,
+    disclaimer: "조건에 따른 세금 계산 비교입니다. 어떤 상품을 사거나 팔라는 뜻이 아니며 수익률·원금 손실은 계산에 없습니다. 판단은 본인이 합니다." };
+}
+
 const pad = (x) => String(x).padStart(2, "0");
 export function calendar(S, giftDate) {
   const items = [
